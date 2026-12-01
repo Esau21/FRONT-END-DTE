@@ -1080,14 +1080,13 @@ function Main() {
 
 /* ---------- aplicación con sesión ---------- */
 
-type View = 'resumen' | 'facturas' | 'archivos' | 'dte' | 'correos'
+type View = 'resumen' | 'facturas' | 'archivos' | 'dte'
 
 const TITLES: Record<View, string> = {
   resumen: 'Resumen',
   facturas: 'Facturas',
   archivos: 'Archivos en la nube',
   dte: 'Correos con DTE',
-  correos: 'Todos los correos',
 }
 
 function Shell(props: {
@@ -1103,7 +1102,8 @@ function Shell(props: {
   const [selected, setSelected] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
 
-  const isMail = view === 'dte' || view === 'correos'
+  // Del correo solo se muestran los que traen factura (DTE)
+  const isMail = view === 'dte'
   const q = buildQuery(search, filters, view === 'dte')
 
   // Al entrar se traen las facturas nuevas del correo, una sola vez.
@@ -1178,7 +1178,6 @@ function Shell(props: {
           {link('archivos', <GoogleCloudIcon />)}
           <span className="menu-heading">Correo</span>
           {link('dte', <ReceiptIcon />)}
-          {link('correos', <EnvelopeSimpleIcon />)}
         </nav>
 
         <div className="sidebar-user">

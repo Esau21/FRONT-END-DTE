@@ -364,8 +364,6 @@ export interface Summary {
   recent: Invoice[]
   /** Sumas por tipo de documento; `name` es el código (01, 03, ...). */
   types: (Totals & { name: string })[]
-  /** Lo que suman las facturas que aún no están pagadas. */
-  pending: Totals
 }
 
 function filterParams(filter: InvoiceFilter) {
@@ -429,29 +427,16 @@ export async function listInvoices(
   return { items: page.items ?? [], totals: page.totals, byStatus }
 }
 
-const sumTotals = (list: Totals[]): Totals =>
-  list.reduce(
-    (a, b) => ({
-      count: a.count + b.count,
-      gravado: a.gravado + b.gravado,
-      iva: a.iva + b.iva,
-      total: a.total + b.total,
-    }),
-    { count: 0, gravado: 0, iva: 0, total: 0 },
-  )
-
 /**
  * El resumen del panel. El backend da los meses, los emisores y los estados;
- * lo demás (últimas facturas, por pagar y por tipo de documento) se arma aquí
+ * lo demás (últimas facturas y sumas por tipo de documento) se arma aquí
  * con consultas al listado. `tipos` son los códigos de documento a sumar.
  */
 export async function getSummary(tipos: string[]): Promise<Summary> {
-  const base = await send<Omit<Summary, 'recent' | 'types' | 'pending'>>(`${INVOICES}/summary`)
+  const base = await send<Omit<Summary, 'recent' | 'types'>>(`${INVOICES}/summary`)
   const since = `${base.since}-01`
-  const [recent, pendiente, revisada, ...types] = await Promise.all([
+  const [recent, ...types] = await Promise.all([
     invoicePage({}, 6, 0).then((page) => page.items ?? []),
-    invoiceTotals({ status: 'pendiente' }),
-    invoiceTotals({ status: 'revisada' }),
     ...tipos.map((tipo) =>
       invoiceTotals({ from: since, tipo }).then((totals) => ({ ...totals, name: tipo })),
     ),
@@ -463,7 +448,6 @@ export async function getSummary(tipos: string[]): Promise<Summary> {
     byStatus: base.byStatus ?? {},
     categories: base.categories ?? [],
     recent,
-    pending: sumTotals([pendiente, revisada]),
     types: types.filter((type) => type.count > 0).sort((a, b) => b.total - a.total),
   }
 }
