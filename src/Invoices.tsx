@@ -248,11 +248,6 @@ function DashboardData(props: { onSessionLost: () => void; onOpenInvoices: () =>
           <small>{money(yearIva)} en los últimos 12 meses</small>
         </div>
         <button className="tile tile-link" onClick={onOpenInvoices}>
-          <span>Por pagar</span>
-          <strong>{money(summary.pending.total)}</strong>
-          <small>{facturas(summary.pending.count)} sin marcar como pagadas</small>
-        </button>
-        <button className="tile tile-link" onClick={onOpenInvoices}>
           <span>Pendientes de revisar</span>
           <strong>{summary.byStatus.pendiente ?? 0}</strong>
           <small>de {facturas(saved)} guardadas</small>
