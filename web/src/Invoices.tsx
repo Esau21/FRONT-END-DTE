@@ -3,16 +3,12 @@ import type { ReactNode } from 'react'
 import {
   ArrowsClockwiseIcon,
   ArrowLeftIcon,
-  ArrowDownIcon,
   ArrowRightIcon,
-  ArrowUpIcon,
   ArrowSquareOutIcon,
   BracketsCurlyIcon,
   CloudIcon,
   DownloadSimpleIcon,
   FolderSimpleIcon,
-  FolderSimplePlusIcon,
-  FoldersIcon,
   EnvelopeSimpleIcon,
   FileIcon,
   FilePdfIcon,
@@ -25,16 +21,13 @@ import {
   XIcon,
 } from '@phosphor-icons/react'
 import {
-  createFolder,
   deleteFile,
-  deleteFolder,
   errorText,
   exportUrl,
   getCloud,
   getSummary,
   isUnauthorized,
   listInvoices,
-  moveFile,
   savedFileUrl,
   updateInvoice,
   updateInvoices,
@@ -42,6 +35,7 @@ import {
 import type { Cloud, Invoice, InvoiceFilter, InvoiceStatus, SavedFile, Summary, Totals } from './api'
 import {
   TIPOS_CORTOS,
+  TIPOS_DTE,
   haciendaUrl,
   isoDate,
   money,
@@ -50,7 +44,6 @@ import {
   shortDate,
   tipoName,
 } from './format'
-import { FolderPicker } from './FolderPicker'
 import { folderLabel, folderTrail, foldersOf, startsWith } from './folders'
 import type { Sync } from './useSync'
 import './Invoices.css'
@@ -171,7 +164,7 @@ function DashboardData(props: { onSessionLost: () => void; onOpenInvoices: () =>
 
   useEffect(() => {
     let alive = true
-    getSummary()
+    getSummary(Object.keys(TIPOS_DTE))
       .then((data) => alive && setSummary(data))
       .catch((err: unknown) => {
         if (!alive) return
@@ -235,8 +228,6 @@ function DashboardData(props: { onSessionLost: () => void; onOpenInvoices: () =>
 
   const topIssuer = Math.max(...summary.issuers.map((i) => i.total), 1)
   const topType = Math.max(...summary.types.map((t) => t.total), 1)
-  const named = summary.categoryTotals.filter((c) => c.name)
-  const topCategory = Math.max(...named.map((c) => c.total), 1)
 
   return (
     <>
@@ -401,7 +392,7 @@ function DashboardData(props: { onSessionLost: () => void; onOpenInvoices: () =>
         </section>
       </div>
 
-      <div className="panels even">
+      <div className="panels">
         <section className="card panel">
           <h2>Por tipo de documento</h2>
           <p className="panel-sub">Últimos 12 meses.</p>
@@ -418,28 +409,6 @@ function DashboardData(props: { onSessionLost: () => void; onOpenInvoices: () =>
           </ol>
         </section>
 
-        <section className="card panel">
-          <h2>Por categoría</h2>
-          <p className="panel-sub">Últimos 12 meses.</p>
-          {named.length > 0 ? (
-            <ol className="ranking">
-              {named.slice(0, 6).map((category) => (
-                <BarRow
-                  key={category.name}
-                  name={category.name}
-                  detail={facturas(category.count)}
-                  value={category.total}
-                  max={topCategory}
-                />
-              ))}
-            </ol>
-          ) : (
-            <p className="panel-hint">
-              Aún no has puesto categorías. Abre una factura y asígnale una (por ejemplo
-              “Inventario” o “Servicios”) para ver aquí en qué se va el gasto.
-            </p>
-          )}
-        </section>
       </div>
     </>
   )
@@ -487,28 +456,6 @@ function initialsOf(name: string) {
   return ((words[0]?.[0] ?? '?') + (words[1]?.[0] ?? '')).toUpperCase()
 }
 
-/** Encabezado de columna que ordena la tabla al hacer clic. */
-function SortHeader(props: {
-  label: string
-  /** Orden al primer clic y, si hay, el contrario al segundo. */
-  orders: [string, string?]
-  sort: string
-  onSort: (sort: string) => void
-  right?: boolean
-}) {
-  const { label, orders, sort, onSort, right } = props
-  const active = orders.indexOf(sort)
-  const next = active === 0 && orders[1] !== undefined ? orders[1] : orders[0]
-  const descending = sort === '' || sort.endsWith('_desc')
-  return (
-    <th className={right ? 'right' : undefined} aria-sort={active < 0 ? 'none' : descending ? 'descending' : 'ascending'}>
-      <button className={active >= 0 ? 'th-sort on' : 'th-sort'} onClick={() => onSort(next)}>
-        {label}
-        {active >= 0 && (descending ? <ArrowDownIcon weight="bold" /> : <ArrowUpIcon weight="bold" />)}
-      </button>
-    </th>
-  )
-}
 
 export function InvoicesView(props: {
   sync: Sync
@@ -520,7 +467,6 @@ export function InvoicesView(props: {
   const [custom, setCustom] = useState({ from: '', to: '' })
   const [status, setStatus] = useState('')
   const [tipo, setTipo] = useState('')
-  const [sort, setSort] = useState('')
   const [draft, setDraft] = useState('')
   const [q, setQ] = useState('')
 
@@ -531,19 +477,21 @@ export function InvoicesView(props: {
   }, [draft])
 
   const range = period === 'custom' ? custom : periodRange(period)
-  const filter: InvoiceFilter = { ...range, status, tipo, q, sort }
-  // Los libros no dependen del orden de la tabla
-  const exportFilter: InvoiceFilter = { ...range, status, tipo, q }
+  const filter: InvoiceFilter = { ...range, status, tipo, q }
 
   return (
     <main className="page">
       <div className="page-actions">
         <SyncStatus sync={sync} />
-        <a className="btn btn-light" href={exportUrl('compras', exportFilter)} download>
+        <a className="btn btn-light" href={exportUrl('compras', filter)} download>
           <MicrosoftExcelLogoIcon />
           Libro de compras
         </a>
-        <a className="btn btn-light" href={exportUrl('detalle', exportFilter)} download>
+        <a className="btn btn-light" href={exportUrl('ventas', filter)} download>
+          <MicrosoftExcelLogoIcon />
+          Libro de ventas
+        </a>
+        <a className="btn btn-light" href={exportUrl('detalle', filter)} download>
           <MicrosoftExcelLogoIcon />
           Detalle en Excel
         </a>
@@ -612,7 +560,6 @@ export function InvoicesView(props: {
         key={JSON.stringify(filter) + sync.version}
         filter={filter}
         onStatus={setStatus}
-        onSort={setSort}
         onSessionLost={onSessionLost}
         onOpenMessage={onOpenMessage}
       />
@@ -631,11 +578,10 @@ interface TableState {
 function InvoiceTable(props: {
   filter: InvoiceFilter
   onStatus: (status: string) => void
-  onSort: (sort: string) => void
   onSessionLost: () => void
   onOpenMessage: (messageId: string) => void
 }) {
-  const { filter, onStatus, onSort, onSessionLost, onOpenMessage } = props
+  const { filter, onStatus, onSessionLost, onOpenMessage } = props
   const [state, setState] = useState<TableState>({
     status: 'loading',
     items: [],
@@ -659,7 +605,7 @@ function InvoiceTable(props: {
   // montar (con otra `key`) cada vez que cambia.
   useEffect(() => {
     let alive = true
-    listInvoices(filter, loaded, 0)
+    listInvoices(filter, loaded, 0, true)
       .then((page) => {
         if (!alive) return
         setState({ status: 'ready', error: '', ...page })
@@ -722,7 +668,6 @@ function InvoiceTable(props: {
   const categories = [...new Set(items.map((item) => item.category).filter(Boolean))].sort()
   const all = Object.values(byStatus).reduce((a, b) => a + b, 0)
   const allChecked = items.length > 0 && items.every((item) => checked.includes(item.id))
-  const sort = filter.sort ?? ''
 
   const tab = (value: string, label: string, n: number) => (
     <button
@@ -819,17 +764,11 @@ function InvoiceTable(props: {
                           aria-label="Seleccionar todas las que se ven"
                         />
                       </th>
-                      <SortHeader label="Emisor" orders={['emisor_asc']} sort={sort} onSort={onSort} />
-                      <SortHeader label="Fecha" orders={['', 'fecha_asc']} sort={sort} onSort={onSort} />
+                      <th>Emisor</th>
+                      <th>Fecha</th>
                       <th className="col-tipo">Tipo</th>
                       <th className="right col-iva">IVA</th>
-                      <SortHeader
-                        label="Total"
-                        orders={['total_desc', 'total_asc']}
-                        sort={sort}
-                        onSort={onSort}
-                        right
-                      />
+                      <th className="right">Total</th>
                       <th>Estado</th>
                     </tr>
                   </thead>
@@ -1102,13 +1041,10 @@ interface Folder {
   size: number
 }
 
-/**
- * Las carpetas que hay directamente dentro de `current`: las que tienen
- * archivos y las que el usuario creó a mano (`created`), aunque estén vacías.
- */
-function subfolders(files: SavedFile[], created: string[][], current: string[]): Folder[] {
+/** Las carpetas que hay directamente dentro de `current`. */
+function subfolders(files: SavedFile[], current: string[]): Folder[] {
   const found = new Map<string, Folder & { children: Set<string> }>()
-  const visit = (path: string[], size: number | null) => {
+  const visit = (path: string[], size: number) => {
     if (path.length <= current.length || !startsWith(path, current)) return
     const name = path[current.length]
     const folder = found.get(name) ?? {
@@ -1118,15 +1054,12 @@ function subfolders(files: SavedFile[], created: string[][], current: string[]):
       size: 0,
       children: new Set<string>(),
     }
-    if (size !== null) {
-      folder.files++
-      folder.size += size
-    }
+    folder.files++
+    folder.size += size
     if (path.length > current.length + 1) folder.children.add(path[current.length + 1])
     found.set(name, folder)
   }
   files.forEach((file) => visit(foldersOf(file), file.size))
-  created.forEach((path) => visit(path, null))
 
   const list = [...found.values()].map((folder) => ({ ...folder, folders: folder.children.size }))
   // Años y meses: lo más reciente primero. Las demás: por orden alfabético.
@@ -1148,9 +1081,8 @@ function FileGlyph({ name }: { name: string }) {
 }
 
 /**
- * Los archivos guardados en el bucket, como un explorador de carpetas. Las
- * carpetas por año, mes y emisor las crea la app; el usuario puede crear las
- * suyas y mover archivos entre ellas.
+ * Los archivos guardados en la nube, como un explorador de carpetas. Las
+ * carpetas (por año y mes en que se guardó cada archivo) las arma la app.
  */
 export function FilesView(props: {
   onSessionLost: () => void
@@ -1162,8 +1094,6 @@ export function FilesView(props: {
   const [current, setCurrent] = useState<string[]>([])
   const [search, setSearch] = useState('')
   const [confirming, setConfirming] = useState<number | null>(null)
-  const [moving, setMoving] = useState<SavedFile | null>(null)
-  const [newFolder, setNewFolder] = useState<string | null>(null)
 
   function fail(err: unknown) {
     if (isUnauthorized(err)) onSessionLost()
@@ -1212,10 +1142,7 @@ export function FilesView(props: {
     )
   }
 
-  const created = cloud.folders.map((folder) => folder.split('/'))
-  const exists = (path: string[]) =>
-    cloud.files.some((file) => startsWith(foldersOf(file), path)) ||
-    created.some((folder) => startsWith(folder, path))
+  const exists = (path: string[]) => cloud.files.some((file) => startsWith(foldersOf(file), path))
 
   // Si la carpeta abierta ya no existe, se sube hasta una que sí
   let here = current
@@ -1226,27 +1153,17 @@ export function FilesView(props: {
   const inside = cloud.files.filter((file) => startsWith(foldersOf(file), here))
 
   // Al buscar se muestran los archivos que coinciden, estén en la carpeta que estén
-  const folders = searching ? [] : subfolders(cloud.files, created, here)
+  const folders = searching ? [] : subfolders(cloud.files, here)
   const files = searching
     ? inside.filter((file) => `${file.path} ${file.mailSubject}`.toLowerCase().includes(q))
     : inside.filter((file) => foldersOf(file).length === here.length)
 
   const empty = !searching && folders.length === 0 && files.length === 0
-  // Solo se pueden borrar las carpetas que creó el usuario
-  const removable = empty && cloud.folders.includes(here.join('/'))
 
   function open(path: string[]) {
     setCurrent(path)
     setSearch('')
     setConfirming(null)
-    setNewFolder(null)
-  }
-
-  function submitFolder(e: { preventDefault(): void }) {
-    e.preventDefault()
-    const name = (newFolder ?? '').trim()
-    setNewFolder(null)
-    if (name) change(() => createFolder([...here, name].join('/')))
   }
 
   return (
@@ -1300,37 +1217,8 @@ export function FilesView(props: {
               aria-label="Buscar archivos"
             />
           </label>
-          <button className="btn btn-primary" onClick={() => setNewFolder('')}>
-            <FolderSimplePlusIcon weight="bold" />
-            Nueva carpeta
-          </button>
         </div>
       </div>
-
-      {newFolder !== null && (
-        <form className="card new-folder" onSubmit={submitFolder}>
-          <FolderSimplePlusIcon />
-          <input
-            className="input"
-            autoFocus
-            value={newFolder}
-            maxLength={80}
-            placeholder={
-              here.length
-                ? `Nombre de la carpeta nueva dentro de “${folderLabel(here)}”`
-                : 'Nombre de la carpeta nueva'
-            }
-            onChange={(e) => setNewFolder(e.target.value)}
-            aria-label="Nombre de la carpeta nueva"
-          />
-          <button type="submit" className="btn btn-primary" disabled={!newFolder.trim()}>
-            Crear
-          </button>
-          <button type="button" className="btn btn-light" onClick={() => setNewFolder(null)}>
-            Cancelar
-          </button>
-        </form>
-      )}
 
       <p className="sync-note">
         {searching
@@ -1346,21 +1234,11 @@ export function FilesView(props: {
 
       {empty && (
         <div className="card">
-          <Empty icon={here.length ? <FolderSimpleIcon /> : <CloudIcon />}>
+          <Empty icon={<CloudIcon />}>
             <p>
-              {here.length
-                ? 'Esta carpeta está vacía. Guarda aquí un archivo desde un correo, o mueve uno que ya tengas.'
-                : 'Aún no has guardado archivos. Abre un correo y usa “Guardar en la nube” en el PDF o el JSON que quieras conservar.'}
+              Aún no has guardado archivos. Abre un correo con factura y usa “Guardar en la nube”
+              en el PDF o el JSON que quieras conservar.
             </p>
-            {removable && (
-              <button
-                className="btn btn-light"
-                onClick={() => change(() => deleteFolder(here.join('/')))}
-              >
-                <TrashIcon />
-                Eliminar esta carpeta
-              </button>
-            )}
           </Empty>
         </div>
       )}
@@ -1382,9 +1260,7 @@ export function FilesView(props: {
               </span>
               <strong title={folderLabel(folder.path)}>{folderLabel(folder.path)}</strong>
               <span className="box-meta">
-                {folder.files === 0 && folder.folders === 0
-                  ? 'Vacía'
-                  : [
+                {[
                       folder.folders > 0 && count(folder.folders, 'carpeta', 'carpetas'),
                       count(folder.files, 'archivo', 'archivos'),
                       fileSize(folder.size),
@@ -1453,14 +1329,6 @@ export function FilesView(props: {
                   </a>
                   <button
                     className="btn-icon"
-                    onClick={() => setMoving(file)}
-                    title="Mover a otra carpeta"
-                    aria-label={`Mover ${file.filename} a otra carpeta`}
-                  >
-                    <FoldersIcon />
-                  </button>
-                  <button
-                    className="btn-icon"
                     onClick={() => onOpenMessage(file.messageId)}
                     title="Ver el correo"
                     aria-label={`Ver el correo de ${file.filename}`}
@@ -1482,20 +1350,6 @@ export function FilesView(props: {
         </div>
       )}
 
-      {moving && (
-        <FolderPicker
-          title={`Mover “${moving.filename}”`}
-          confirm="Mover aquí"
-          start={foldersOf(moving).join('/')}
-          onPick={(folder) => {
-            const file = moving
-            setMoving(null)
-            change(() => moveFile(file.id, folder ?? ''))
-          }}
-          onClose={() => setMoving(null)}
-          onSessionLost={onSessionLost}
-        />
-      )}
     </main>
   )
 }

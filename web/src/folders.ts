@@ -1,5 +1,5 @@
 // Utilidades para tratar las rutas del bucket como carpetas.
-import type { Cloud, SavedFile } from './api'
+import type { SavedFile } from './api'
 import { monthLabel } from './format'
 
 /**
@@ -29,20 +29,3 @@ export function folderTrail(path: string[]): string {
 
 export const startsWith = (path: string[], prefix: string[]) =>
   prefix.every((name, i) => path[i] === name)
-
-/**
- * Todas las carpetas que existen, incluidas las intermedias: las que tienen
- * archivos y las que el usuario creó a mano aunque estén vacías.
- */
-export function allFolders(cloud: Cloud): string[][] {
-  const seen = new Map<string, string[]>()
-  const add = (path: string[]) => {
-    for (let depth = 1; depth <= path.length; depth++) {
-      const parent = path.slice(0, depth)
-      seen.set(parent.join('/'), parent)
-    }
-  }
-  cloud.files.forEach((file) => add(foldersOf(file)))
-  cloud.folders.forEach((folder) => add(folder.split('/')))
-  return [...seen.values()].sort((a, b) => a.join('/').localeCompare(b.join('/'), 'es'))
-}

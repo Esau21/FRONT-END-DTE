@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, FormEvent, ReactNode } from 'react'
 import {
   ArrowLeftIcon,
   ArrowSquareOutIcon,
@@ -43,6 +43,7 @@ import {
   isUnauthorized,
   listMessages,
   logout,
+  passwordLogin,
 } from './api'
 import type {
   Attachment,
@@ -53,7 +54,6 @@ import type {
   MessageSummary,
   Provider,
 } from './api'
-import { FolderPicker } from './FolderPicker'
 import { PrivacyPolicy, TermsOfService } from './Legal'
 import { Dashboard, FilesView, InvoicesView } from './Invoices'
 import { TIPOS_DTE, haciendaUrl, money } from './format'
@@ -576,41 +576,257 @@ function MicrosoftIcon({ size = 18 }: { size?: number }) {
   )
 }
 
-const PROVIDERS: Record<Provider, { name: string; login: string }> = {
-  gmail: { name: 'Gmail', login: 'Continuar con Google' },
-  outlook: { name: 'Outlook', login: 'Continuar con Microsoft' },
+/** Logotipo de Yahoo, simplificado: la «Y!» blanca sobre su morado. */
+function YahooIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
+      <rect width="24" height="24" rx="5" fill="#6001d2" />
+      <path
+        fill="#fff"
+        d="M4.5 7.5h3.1l1.8 4.6 1.8-4.6h3l-4.5 10.3H6.6l1.3-2.9L4.5 7.5zm11.6 0h3.4l-2.9 6.5h-2.6l2.1-6.5zm-2 7.4a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2z"
+      />
+    </svg>
+  )
 }
 
-function ProviderIcon({ provider, size }: { provider: Provider; size: number }) {
-  return provider === 'outlook' ? <MicrosoftIcon size={size * 0.82} /> : <GmailIcon size={size} />
+const PROVIDERS: Record<Provider, { name: string }> = {
+  gmail: { name: 'Gmail' },
+  outlook: { name: 'Outlook' },
+  yahoo: { name: 'Yahoo Mail' },
+  imap: { name: 'Tu correo' },
 }
 
-/** Un botón de inicio de sesión por cada proveedor que el servidor ofrece. */
-function LoginButtons() {
-  const [providers, setProviders] = useState<Provider[]>(['gmail'])
+/** Nombre del buzón; con IMAP, el del servicio (Yahoo Mail, iCloud Mail, ...). */
+function mailboxName(provider: Provider, service?: string) {
+  return (provider === 'imap' && service) || PROVIDERS[provider].name
+}
+
+function ProviderIcon(props: { provider: Provider; service?: string; size: number }) {
+  const { provider, service, size } = props
+  if (provider === 'outlook') return <MicrosoftIcon size={size * 0.82} />
+  if (provider === 'imap') {
+    return service && /yahoo/i.test(service) ? (
+      <YahooIcon size={size * 0.9} />
+    ) : (
+      <EnvelopeSimpleIcon size={size} />
+    )
+  }
+  return <GmailIcon size={size} />
+}
+
+/** Las formas de entrar. Yahoo y «otro correo» usan IMAP con contraseña. */
+type LoginOption = 'gmail' | 'outlook' | 'yahoo' | 'other'
+type PasswordOption = 'yahoo' | 'other'
+
+const LOGIN_OPTIONS: Record<
+  LoginOption,
+  { provider: Provider; label: string; name: string; icon: () => ReactNode }
+> = {
+  gmail: { provider: 'gmail', label: 'Continuar con Google', name: 'Google', icon: () => <GoogleIcon /> },
+  outlook: {
+    provider: 'outlook',
+    label: 'Continuar con Microsoft',
+    name: 'Microsoft',
+    icon: () => <MicrosoftIcon />,
+  },
+  yahoo: { provider: 'yahoo', label: 'Continuar con Yahoo', name: 'Yahoo', icon: () => <YahooIcon /> },
+  other: {
+    provider: 'imap',
+    label: 'Continuar con otro correo',
+    name: 'otros correos',
+    icon: () => <EnvelopeSimpleIcon />,
+  },
+}
+
+/**
+ * Los botones de inicio de sesión. Se muestran siempre todos; si el servidor
+ * no tiene activo un proveedor, el botón lo avisa en vez de llevar a un error.
+ */
+function LoginButtons({ onLogin }: { onLogin: (me: Me) => void }) {
+  // null mientras no se sabe qué ofrece el servidor
+  const [offered, setOffered] = useState<Provider[] | null>(null)
+  const [form, setForm] = useState<PasswordOption | null>(null)
+  const [notice, setNotice] = useState('')
 
   useEffect(() => {
     let alive = true
     getProviders()
-      .then((list) => alive && list.length > 0 && setProviders(list))
-      // Si no se pueden consultar, queda el botón de Google
+      .then((list) => alive && setOffered(list))
+      // Si no se pueden consultar, se intenta con todos
       .catch(() => undefined)
     return () => {
       alive = false
     }
   }, [])
 
+  if (form) {
+    return <PasswordLogin kind={form} onBack={() => setForm(null)} onLogin={onLogin} />
+  }
+
   return (
-    <>
-      {providers
-        .filter((provider) => provider in PROVIDERS)
-        .map((provider) => (
-          <a key={provider} className="btn btn-outline btn-lg" href={loginUrl(provider)}>
-            {provider === 'outlook' ? <MicrosoftIcon /> : <GoogleIcon />}
-            {PROVIDERS[provider].login}
-          </a>
-        ))}
-    </>
+    <div className="login-options">
+      {(Object.keys(LOGIN_OPTIONS) as LoginOption[]).map((key) => {
+        const option = LOGIN_OPTIONS[key]
+        const has = (p: Provider) => offered === null || offered.includes(p)
+        // Yahoo con un clic si el servidor lo tiene; si no, con contraseña
+        // de aplicación (IMAP).
+        const oauth = key === 'yahoo' && offered !== null && offered.includes('yahoo')
+        const ready = key === 'yahoo' ? oauth || has('imap') : has(option.provider)
+        const content = (
+          <>
+            {option.icon()}
+            {option.label}
+          </>
+        )
+        if (ready && (key === 'gmail' || key === 'outlook' || oauth)) {
+          return (
+            <a key={key} className="btn btn-outline btn-lg" href={loginUrl(option.provider)}>
+              {content}
+            </a>
+          )
+        }
+        return (
+          <button
+            key={key}
+            type="button"
+            className={ready ? 'btn btn-outline btn-lg' : 'btn btn-outline btn-lg is-off'}
+            aria-disabled={!ready || undefined}
+            onClick={() => {
+              if (ready) {
+                setNotice('')
+                setForm(key as PasswordOption)
+              } else {
+                setNotice(
+                  `El inicio de sesión con ${option.name} todavía no está activado en el servidor.`,
+                )
+              }
+            }}
+          >
+            {content}
+          </button>
+        )
+      })}
+      {notice && (
+        <p className="login-notice" role="status">
+          <WarningCircleIcon />
+          {notice}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** Entrar con correo y contraseña de aplicación (Yahoo, iCloud y otros). */
+function PasswordLogin(props: {
+  kind: PasswordOption
+  onBack: () => void
+  onLogin: (me: Me) => void
+}) {
+  const { kind, onBack, onLogin } = props
+  const yahoo = kind === 'yahoo'
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [server, setServer] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      onLogin(await passwordLogin(email.trim(), password, yahoo ? '' : server.trim()))
+    } catch (err) {
+      setError(errorText(err))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="login-form" onSubmit={submit}>
+      <div className="login-form-head">
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={onBack}
+          title="Volver"
+          aria-label="Volver"
+        >
+          <ArrowLeftIcon />
+        </button>
+        {yahoo ? <YahooIcon size={22} /> : <EnvelopeSimpleIcon size={22} />}
+        <strong>{yahoo ? 'Entrar con Yahoo' : 'Entrar con tu correo'}</strong>
+      </div>
+
+      <p className="login-help">
+        {yahoo ? (
+          <>
+            Yahoo pide una <b>contraseña de aplicación</b>, no la de siempre. Créala en{' '}
+            <a href="https://login.yahoo.com/account/security" target="_blank" rel="noreferrer">
+              Seguridad de la cuenta
+            </a>{' '}
+            → «Generar contraseña de app».
+          </>
+        ) : (
+          <>
+            Funciona con iCloud, AOL, Zoho, GMX y correos de tu propio dominio. Si tu proveedor
+            lo pide, usa una <b>contraseña de aplicación</b>.
+          </>
+        )}
+      </p>
+
+      <label className="login-field">
+        Correo
+        <input
+          className="input"
+          type="email"
+          required
+          autoFocus
+          autoComplete="username"
+          placeholder={yahoo ? 'tu@yahoo.com' : 'tu@correo.com'}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+      </label>
+      <label className="login-field">
+        Contraseña de aplicación
+        <input
+          className="input"
+          type="password"
+          required
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+      </label>
+
+      {!yahoo && (
+        <details className="login-advanced">
+          <summary>Servidor IMAP (opcional)</summary>
+          <input
+            className="input"
+            aria-label="Servidor IMAP"
+            placeholder="imap.tudominio.com:993"
+            autoComplete="off"
+            spellCheck={false}
+            value={server}
+            onChange={(e) => setServer(e.target.value)}
+          />
+          <small>Déjalo vacío y lo buscamos por ti.</small>
+        </details>
+      )}
+
+      {error && (
+        <p className="alert danger login-error" role="alert">
+          <WarningCircleIcon />
+          {error}
+        </p>
+      )}
+
+      <button className="btn btn-primary btn-lg" disabled={busy}>
+        {busy ? 'Conectando…' : 'Entrar'}
+      </button>
+    </form>
   )
 }
 
@@ -846,7 +1062,7 @@ function Main() {
               Conecta tu correo y revisa las facturas y comprobantes que recibes, con sus
               totales y su PDF, en un solo lugar.
             </p>
-            <LoginButtons />
+            <LoginButtons onLogin={(me) => setAuth({ status: 'in', me })} />
             <p className="hint">
               <ShieldCheckIcon />
               Solo lectura. No se envía ni se modifica ningún correo.
@@ -1040,10 +1256,12 @@ function Shell(props: {
                 onFilters={onFilters}
               />
               <MessageList
-                key={q}
+                // Al terminar una sincronización, la lista de facturas se vuelve a leer
+                key={q === DTE_FILTER ? `${q}#${sync.version}` : q}
                 q={q}
                 account={me.email}
                 provider={me.provider ?? 'gmail'}
+                service={me.service}
                 selected={selected}
                 onSelect={setSelected}
                 onSessionLost={onSessionLost}
@@ -1062,6 +1280,7 @@ function Shell(props: {
                 <MailWelcome
                   account={me.email}
                   provider={me.provider ?? 'gmail'}
+                  service={me.service}
                   onlyDte={view === 'dte'}
                 />
               )}
@@ -1102,11 +1321,12 @@ function MessageList(props: {
   q: string
   account: string
   provider: Provider
+  service?: string
   selected: string | null
   onSelect: (id: string) => void
   onSessionLost: () => void
 }) {
-  const { q, account, provider, selected, onSelect, onSessionLost } = props
+  const { q, account, provider, service, selected, onSelect, onSessionLost } = props
   const [state, setState] = useState<ListState>({
     status: 'loading',
     items: [],
@@ -1126,7 +1346,8 @@ function MessageList(props: {
 
   useEffect(() => {
     let alive = true
-    listMessages({ q, limit: PAGE_SIZE })
+    // Las facturas sin búsqueda ni filtros se leen de la base de datos
+    listMessages({ q, limit: PAGE_SIZE, stored: q === DTE_FILTER })
       .then((page) => {
         if (!alive) return
         setState({
@@ -1177,10 +1398,10 @@ function MessageList(props: {
     <>
       <div className="mailbox-head">
         <span className="mailbox-icon">
-          <ProviderIcon provider={provider} size={22} />
+          <ProviderIcon provider={provider} service={service} size={22} />
         </span>
         <div className="mailbox-title">
-          <strong>{PROVIDERS[provider].name}</strong>
+          <strong>{mailboxName(provider, service)}</strong>
           <small title={account}>{account}</small>
         </div>
         {!loading && (
@@ -1257,14 +1478,19 @@ function MessageList(props: {
 }
 
 /** Lo que se ve a la derecha mientras no hay ningún correo abierto. */
-function MailWelcome(props: { account: string; provider: Provider; onlyDte: boolean }) {
-  const { account, provider, onlyDte } = props
+function MailWelcome(props: {
+  account: string
+  provider: Provider
+  service?: string
+  onlyDte: boolean
+}) {
+  const { account, provider, service, onlyDte } = props
   return (
     <div className="mail-welcome">
       <span className="mail-welcome-icon">
-        <ProviderIcon provider={provider} size={44} />
+        <ProviderIcon provider={provider} service={service} size={44} />
       </span>
-      <h2>{onlyDte ? 'Tus correos con factura' : `Tu bandeja de ${PROVIDERS[provider].name}`}</h2>
+      <h2>{onlyDte ? 'Tus correos con factura' : `Tu bandeja de ${mailboxName(provider, service)}`}</h2>
       <p>
         {onlyDte
           ? 'Aquí están solo los correos que traen un DTE adjunto. Elige uno para leerlo como factura.'
@@ -1408,6 +1634,7 @@ function Detail(props: { id: string; onBack: () => void; onSessionLost: () => vo
             <li key={file.index}>
               <AttachmentChip
                 messageId={id}
+                synced={message.synced ?? false}
                 file={file}
                 saved={saved.includes(file.filename)}
                 onSaved={() => setSaved((names) => [...new Set([...names, file.filename])])}
@@ -1445,12 +1672,12 @@ function Detail(props: { id: string; onBack: () => void; onSessionLost: () => vo
         <div className="pdf">
           <div className="pdf-bar">
             <span>{pdf.filename}</span>
-            <a className="btn btn-light btn-sm" href={attachmentUrl(id, pdf.index)} target="_blank" rel="noreferrer">
+            <a className="btn btn-light btn-sm" href={attachmentUrl(id, pdf.index, false, message.synced)} target="_blank" rel="noreferrer">
               <ArrowSquareOutIcon weight="bold" />
               Abrir en pestaña nueva
             </a>
           </div>
-          <iframe title={pdf.filename} src={attachmentUrl(id, pdf.index)} />
+          <iframe title={pdf.filename} src={attachmentUrl(id, pdf.index, false, message.synced)} />
         </div>
       )}
       {tab === 'mail' && <MailBody message={message} />}
@@ -1462,22 +1689,22 @@ function Detail(props: { id: string; onBack: () => void; onSessionLost: () => vo
 
 function AttachmentChip(props: {
   messageId: string
+  /** El correo está en la base de datos: el adjunto se baja del bucket. */
+  synced: boolean
   file: Attachment
   saved: boolean
   onSaved: () => void
   onSessionLost: () => void
 }) {
-  const { messageId, file, saved, onSaved, onSessionLost } = props
-  const [picking, setPicking] = useState(false)
+  const { messageId, synced, file, saved, onSaved, onSessionLost } = props
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  async function save(folder: string | undefined) {
-    setPicking(false)
+  async function save() {
     setSaving(true)
     setError('')
     try {
-      await saveFile(messageId, file.index, folder)
+      await saveFile(messageId, file.index)
       onSaved()
     } catch (err) {
       if (isUnauthorized(err)) onSessionLost()
@@ -1502,7 +1729,7 @@ function AttachmentChip(props: {
       </span>
       <a
         className="file-btn"
-        href={attachmentUrl(messageId, file.index, true)}
+        href={attachmentUrl(messageId, file.index, true, synced)}
         download={file.filename}
         title="Descargar"
         aria-label={`Descargar ${file.filename}`}
@@ -1511,25 +1738,14 @@ function AttachmentChip(props: {
       </a>
       <button
         className={saved ? 'file-btn file-cloud done' : 'file-btn file-cloud'}
-        onClick={() => setPicking(true)}
-        disabled={saving}
-        title={saved ? 'Ya está guardado. Toca para cambiarlo de carpeta.' : undefined}
+        onClick={save}
+        disabled={saving || saved}
       >
         <GoogleCloudIcon />
         {saving ? 'Guardando…' : saved ? 'Guardado en la nube' : 'Guardar en la nube'}
         {saved && !saving && <CheckCircleIcon weight="fill" className="file-ok" />}
       </button>
 
-      {picking && (
-        <FolderPicker
-          title={saved ? 'Cambiar de carpeta' : '¿Dónde lo guardamos?'}
-          confirm={saved ? 'Mover aquí' : 'Guardar aquí'}
-          allowAuto
-          onPick={save}
-          onClose={() => setPicking(false)}
-          onSessionLost={onSessionLost}
-        />
-      )}
     </div>
   )
 }

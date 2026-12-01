@@ -360,6 +360,106 @@ th {
   width: 100%;
 }
 
+.login-options {
+  display: grid;
+  gap: 10px;
+}
+
+/* Proveedor que el servidor todavía no tiene activo */
+.login-options .btn.is-off {
+  opacity: 0.55;
+  box-shadow: none;
+}
+
+.login-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.login-notice svg {
+  font-size: 18px;
+  flex: none;
+}
+
+.login-form {
+  display: grid;
+  gap: 14px;
+}
+
+.login-form-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: -8px;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.login-help {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.login-help b {
+  color: var(--text);
+}
+
+.login-help a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.login-field {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.login-field .input,
+.login-advanced .input {
+  padding: 11px 12px;
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.login-advanced {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.login-advanced[open] {
+  padding-bottom: 2px;
+}
+
+.login-advanced summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.login-advanced summary:hover {
+  color: var(--ink);
+}
+
+.login-advanced[open] summary {
+  margin-bottom: 8px;
+}
+
+.login-error {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .hint {
   display: flex;
   align-items: center;
