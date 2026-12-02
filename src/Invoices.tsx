@@ -458,7 +458,8 @@ export function InvoicesView(props: {
   onOpenMessage: (messageId: string) => void
 }) {
   const { sync, onSessionLost, onOpenMessage } = props
-  const [period, setPeriod] = useState<Period>('mes')
+  // Por defecto se muestran las facturas de todo el año
+  const [period, setPeriod] = useState<Period>('anio')
   const [custom, setCustom] = useState({ from: '', to: '' })
   const [status, setStatus] = useState('')
   const [tipo, setTipo] = useState('')
